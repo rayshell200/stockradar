@@ -1,0 +1,23 @@
+{
+  "scripts": {
+    "dev": "vite",
+    "dev:api": "node server/ibGatewayServer.cjs",
+    "dev:all": "concurrently \"npm run dev:api\" \"npm run dev\"",
+    "build": "tsc && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@stoqey/ib": "^1.5.5",
+    "@vitejs/plugin-react": "latest",
+    "better-sqlite3": "^12.10.0",
+    "concurrently": "^9.2.1",
+    "react": "latest",
+    "react-dom": "latest",
+    "typescript": "latest",
+    "vite": "latest"
+  },
+  "devDependencies": {
+    "@types/react": "latest",
+    "@types/react-dom": "latest"
+  }
+}
