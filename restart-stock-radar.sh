@@ -31,6 +31,9 @@ if [[ ! -d node_modules ]]; then
   npm install
 fi
 
+echo "Ensuring native SQLite dependency matches Node $(node -v)..."
+npm rebuild better-sqlite3 >/dev/null
+
 echo "Starting Stock Radar. Logs: $LOG_FILE"
 nohup npm run dev:all > "$LOG_FILE" 2>&1 &
 APP_PID="$!"
