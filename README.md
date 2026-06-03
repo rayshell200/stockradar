@@ -24,7 +24,7 @@ Defaults:
 - API server: `http://localhost:8787`
 - Stock list: `MSFT, MU, SNDK, BB, MDA, QQQ, ORCL, GOOG, TSLA`
 
-Configure the stock list with comma-separated contracts:
+Configure the default stock list in `config/stock-radar.json`, or override it at runtime with comma-separated contracts:
 
 ```bash
 STOCK_RADAR_SYMBOLS="MSFT,GOOG,ORCL,QQQ,SHOP:TSE:CAD" VITE_STOCK_RADAR_SYMBOLS="MSFT,GOOG,ORCL,QQQ,SHOP" npm run dev:all

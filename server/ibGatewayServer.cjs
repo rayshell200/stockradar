@@ -13,8 +13,9 @@ const MAX_TICKER_COUNT = 20;
 const CACHE_MAX_AGE_MS = Number(process.env.STOCK_RADAR_CACHE_MAX_AGE_MS || 55_000);
 const CACHE_RETENTION_MS = 5 * 24 * 60 * 60 * 1000;
 const DB_PATH = process.env.STOCK_RADAR_DB_PATH || path.join(__dirname, "..", "data", "stock-radar.sqlite");
+const CONFIG_PATH = process.env.STOCK_RADAR_CONFIG_PATH || path.join(__dirname, "..", "config", "stock-radar.json");
 
-const symbols = parseSymbols(process.env.STOCK_RADAR_SYMBOLS || "MSFT,MU,SNDK,BB,MDA,QQQ,ORCL,GOOG,TSLA");
+const symbols = parseSymbols(process.env.STOCK_RADAR_SYMBOLS || loadConfiguredSymbols(CONFIG_PATH).join(","));
 const ib = new IBApi({ host: IB_HOST, port: IB_PORT });
 const db = openDatabase(DB_PATH);
 
@@ -89,6 +90,20 @@ server.listen(PORT, () => {
 
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
+
+function loadConfiguredSymbols(configPath) {
+  try {
+    const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
+
+    if (Array.isArray(config.symbols)) {
+      return config.symbols.map((symbol) => String(symbol));
+    }
+  } catch (err) {
+    console.warn(`Unable to read stock config at ${configPath}: ${err instanceof Error ? err.message : err}`);
+  }
+
+  return ["MSFT", "MU", "SNDK", "BB", "MDA", "QQQ", "ORCL", "GOOG", "TSLA"];
+}
 
 function getCachedRadarData(symbol) {
   purgeExpiredCache();
