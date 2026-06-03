@@ -8,20 +8,22 @@ const PORT = Number(process.env.STOCK_RADAR_API_PORT || 8787);
 const IB_HOST = process.env.IB_HOST || "127.0.0.1";
 const IB_PORT = Number(process.env.IB_PORT || 4001);
 const IB_CLIENT_ID = Number(process.env.IB_CLIENT_ID || 17);
-const REQUEST_TIMEOUT_MS = Number(process.env.IB_REQUEST_TIMEOUT_MS || 25000);
-const MAX_TICKER_COUNT = 20;
+const REQUEST_TIMEOUT_MS = Number(process.env.IB_REQUEST_TIMEOUT_MS || 20_000);
+const MAX_TICKER_COUNT = 50;
 const CACHE_MAX_AGE_MS = Number(process.env.STOCK_RADAR_CACHE_MAX_AGE_MS || 55_000);
 const CACHE_RETENTION_MS = 5 * 24 * 60 * 60 * 1000;
 const DB_PATH = process.env.STOCK_RADAR_DB_PATH || path.join(__dirname, "..", "data", "stock-radar.sqlite");
 const CONFIG_PATH = process.env.STOCK_RADAR_CONFIG_PATH || path.join(__dirname, "..", "config", "stock-radar.json");
 
-const symbols = parseSymbols(process.env.STOCK_RADAR_SYMBOLS || loadConfiguredSymbols(CONFIG_PATH).join(","));
+const symbols = parseSymbols(process.env.STOCK_RADAR_SYMBOLS || loadConfiguredSymbols(CONFIG_PATH));
 const ib = new IBApi({ host: IB_HOST, port: IB_PORT });
 const db = openDatabase(DB_PATH);
 
 let connected = false;
 let nextRequestId = 1;
 let connectPromise = null;
+let isShuttingDown = false;
+const inFlightRadarRequests = new Map();
 
 const timeframeRequests = [
   { timeframe: "1m", barSize: BarSizeSetting.MINUTES_ONE, duration: "1 D", limit: 15 },
@@ -70,7 +72,9 @@ const server = http.createServer(async (req, res) => {
       const requestedSymbol = decodeURIComponent(radarMatch[1]).trim().toUpperCase();
       const stock = findOrCreateStock(requestedSymbol);
 
+      console.log(`Loading radar for ${stock.symbol}`);
       const data = await getCachedOrFreshStockRadarData(stock);
+      console.log(`Loaded radar for ${stock.symbol}: ${data.segments.length} segments`);
       sendJson(res, 200, data);
       return;
     }
@@ -88,15 +92,29 @@ server.listen(PORT, () => {
   console.log(`SQLite cache: ${DB_PATH}`);
 });
 
-process.on("SIGINT", shutdown);
-process.on("SIGTERM", shutdown);
+process.on("SIGINT", () => shutdown(0));
+process.on("SIGTERM", () => shutdown(0));
+process.on("beforeExit", (code) => {
+  console.warn(`Process beforeExit with code ${code}`);
+});
+process.on("exit", (code) => {
+  console.warn(`Process exit with code ${code}`);
+});
+process.on("uncaughtException", (err) => {
+  console.error("Uncaught exception:", err);
+  shutdown(1);
+});
+process.on("unhandledRejection", (reason) => {
+  console.error("Unhandled rejection:", reason);
+  shutdown(1);
+});
 
 function loadConfiguredSymbols(configPath) {
   try {
     const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
 
     if (Array.isArray(config.symbols)) {
-      return config.symbols.map((symbol) => String(symbol));
+      return config.symbols;
     }
   } catch (err) {
     console.warn(`Unable to read stock config at ${configPath}: ${err instanceof Error ? err.message : err}`);
@@ -105,73 +123,131 @@ function loadConfiguredSymbols(configPath) {
   return ["MSFT", "MU", "SNDK", "BB", "MDA", "QQQ", "ORCL", "GOOG", "TSLA"];
 }
 
-function getCachedRadarData(symbol) {
+function getCacheKey(stock) {
+  return [
+    stock.symbol,
+    stock.ibSymbol,
+    stock.exchange,
+    stock.currency,
+    stock.primaryExch || "",
+  ].join("|");
+}
+
+function getCachedRadarData(stock) {
   purgeExpiredCache();
 
+  const cacheKey = getCacheKey(stock);
   const row = db
-    .prepare("SELECT payload, fetched_at FROM radar_cache WHERE symbol = ?")
-    .get(symbol);
+    .prepare("SELECT symbol, payload, fetched_at FROM radar_cache WHERE symbol = ? OR symbol = ? ORDER BY symbol = ? DESC")
+    .get(cacheKey, stock.symbol, cacheKey);
 
   if (!row) {
     return null;
   }
 
   try {
+    if (row.symbol !== cacheKey) {
+      db.prepare(
+        `INSERT INTO radar_cache (symbol, payload, fetched_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(symbol) DO UPDATE SET
+           payload = excluded.payload,
+           fetched_at = excluded.fetched_at`,
+      ).run(cacheKey, row.payload, row.fetched_at);
+    }
+
     return {
       data: JSON.parse(row.payload),
       fetchedAt: row.fetched_at,
       isFresh: Date.now() - row.fetched_at <= CACHE_MAX_AGE_MS,
     };
   } catch {
-    db.prepare("DELETE FROM radar_cache WHERE symbol = ?").run(symbol);
+    db.prepare("DELETE FROM radar_cache WHERE symbol = ?").run(cacheKey);
     return null;
   }
 }
 
 async function getCachedOrFreshStockRadarData(stock) {
-  const cached = getCachedRadarData(stock.symbol);
+  const cached = getCachedRadarData(stock);
+  const cacheKey = getCacheKey(stock);
 
   if (cached?.isFresh) {
-    return cached.data;
+    return withDataSource(cached.data, "cache", cached.fetchedAt);
   }
 
-  try {
-    const freshData = await buildStockRadarData(stock);
-    saveRadarData(stock.symbol, freshData);
-    return freshData;
-  } catch (err) {
+  if (inFlightRadarRequests.has(cacheKey)) {
+    return inFlightRadarRequests.get(cacheKey);
+  }
+
+  const requestPromise = getFreshStockRadarData(stock).catch((err) => {
     if (cached) {
       console.warn(`Serving stale cached radar for ${stock.symbol}: ${err instanceof Error ? err.message : err}`);
-      return cached.data;
+      return withDataSource(cached.data, "cache", cached.fetchedAt);
     }
 
     throw err;
+  });
+  inFlightRadarRequests.set(cacheKey, requestPromise);
+
+  try {
+    return await requestPromise;
+  } finally {
+    inFlightRadarRequests.delete(cacheKey);
   }
 }
 
-function saveRadarData(symbol, data) {
+async function getFreshStockRadarData(stock) {
+  const freshData = await buildStockRadarData(stock);
+  saveRadarData(stock, freshData);
+  return withDataSource(freshData, "ib", Date.now());
+}
+
+function saveRadarData(stock, data) {
   purgeExpiredCache();
 
+  const cacheKey = getCacheKey(stock);
   db.prepare(
     `INSERT INTO radar_cache (symbol, payload, fetched_at)
      VALUES (?, ?, ?)
      ON CONFLICT(symbol) DO UPDATE SET
        payload = excluded.payload,
        fetched_at = excluded.fetched_at`,
-  ).run(symbol, JSON.stringify(data), Date.now());
+  ).run(cacheKey, JSON.stringify(data), Date.now());
+}
+
+function withDataSource(data, source, fetchedAt) {
+  return {
+    ...data,
+    dataSource: source,
+    fetchedAt: new Date(fetchedAt).toISOString(),
+  };
 }
 
 async function buildStockRadarData(stock) {
   await ensureConnected();
 
   const contract = toContract(stock);
-  const responses = await Promise.all(
-    timeframeRequests.map(async (request) => {
+  const responses = [];
+
+  for (const request of timeframeRequests) {
+    try {
       const bars = await requestHistoricalBars(contract, request);
-      return toSegments(request.timeframe, bars.slice(-request.limit).reverse());
-    }),
-  );
-  const segments = responses.flat();
+      responses.push({
+        timeframe: request.timeframe,
+        segments: toSegments(request.timeframe, bars.slice(-request.limit).reverse()),
+      });
+    } catch (err) {
+      console.warn(
+        `Skipping ${stock.symbol} ${request.timeframe}: ${err instanceof Error ? err.message : err}`,
+      );
+      responses.push({
+        timeframe: request.timeframe,
+        segments: [],
+      });
+    }
+  }
+
+  const segments = responses.flatMap((response) => response.segments);
 
   if (!segments.length) {
     throw new Error(`IB returned no historical bars for ${stock.symbol}.`);
@@ -179,7 +255,11 @@ async function buildStockRadarData(stock) {
 
   const latestSegment = segments
     .filter((segment) => segment.timeframe === "1m")
-    .sort((a, b) => a.recencyIndex - b.recencyIndex)[0] || segments[0];
+    .sort((a, b) => a.recencyIndex - b.recencyIndex)[0]
+    || segments
+      .filter((segment) => segment.timeframe === "5m")
+      .sort((a, b) => a.recencyIndex - b.recencyIndex)[0]
+    || segments[0];
   const previousClose = segments.find(
     (segment) => segment.timeframe === latestSegment.timeframe && segment.recencyIndex === 1,
   )?.close;
@@ -334,23 +414,68 @@ function toContract(stock) {
 }
 
 function parseSymbols(value) {
-  return value
-    .split(",")
-    .map((rawSymbol) => rawSymbol.trim())
-    .filter(Boolean)
-    .slice(0, MAX_TICKER_COUNT)
-    .map((rawSymbol) => {
-      const [displaySymbol, exchange = "SMART", currency = "USD", primaryExch] = rawSymbol.split(":");
-      const symbol = displaySymbol.trim().toUpperCase();
+  const entries = Array.isArray(value) ? value : value.split(",");
+  const seenSymbols = new Set();
 
-      return {
-        symbol,
-        ibSymbol: symbol.includes(".") ? symbol.split(".")[0] : symbol,
-        exchange: exchange.trim().toUpperCase(),
-        currency: currency.trim().toUpperCase(),
-        primaryExch: primaryExch?.trim().toUpperCase() || undefined,
-      };
-    });
+  return entries
+    .map(parseSymbolEntry)
+    .filter(Boolean)
+    .map((entry, index) => ({ entry, index }))
+    .filter(({ entry }) => {
+      if (seenSymbols.has(entry.symbol)) {
+        return false;
+      }
+
+      seenSymbols.add(entry.symbol);
+      return true;
+    })
+    .sort((a, b) => {
+      const marketRank = getMarketSortRank(a.entry) - getMarketSortRank(b.entry);
+      return marketRank || a.index - b.index;
+    })
+    .map(({ entry }) => entry)
+    .slice(0, MAX_TICKER_COUNT);
+}
+
+function getMarketSortRank(stock) {
+  return stock.currency === "USD" ? 0 : 1;
+}
+
+function parseSymbolEntry(entry) {
+  if (typeof entry === "string") {
+    const [displaySymbol, exchange = "SMART", currency = "USD", primaryExch] = entry.trim().split(":");
+    const symbol = displaySymbol.trim().toUpperCase();
+
+    if (!symbol) {
+      return null;
+    }
+
+    return {
+      symbol,
+      ibSymbol: symbol.includes(".") ? symbol.split(".")[0] : symbol,
+      exchange: exchange.trim().toUpperCase(),
+      currency: currency.trim().toUpperCase(),
+      primaryExch: primaryExch?.trim().toUpperCase() || undefined,
+    };
+  }
+
+  if (!entry || typeof entry !== "object" || !entry.symbol) {
+    return null;
+  }
+
+  const symbol = String(entry.symbol).trim().toUpperCase();
+
+  if (!symbol) {
+    return null;
+  }
+
+  return {
+    symbol,
+    ibSymbol: String(entry.ibSymbol || (symbol.includes(".") ? symbol.split(".")[0] : symbol)).trim().toUpperCase(),
+    exchange: String(entry.exchange || "SMART").trim().toUpperCase(),
+    currency: String(entry.currency || "USD").trim().toUpperCase(),
+    primaryExch: entry.primaryExch ? String(entry.primaryExch).trim().toUpperCase() : undefined,
+  };
 }
 
 function findOrCreateStock(symbol) {
@@ -441,9 +566,22 @@ function purgeExpiredCache() {
   db.prepare("DELETE FROM radar_cache WHERE fetched_at < ?").run(Date.now() - CACHE_RETENTION_MS);
 }
 
-function shutdown() {
-  purgeExpiredCache();
-  db.close();
+function shutdown(exitCode = 0) {
+  if (isShuttingDown) {
+    return;
+  }
+
+  isShuttingDown = true;
+
+  try {
+    if (db.open) {
+      purgeExpiredCache();
+      db.close();
+    }
+  } catch (err) {
+    console.error("Error while closing SQLite cache:", err);
+  }
+
   ib.disconnect();
-  server.close(() => process.exit(0));
+  server.close(() => process.exit(exitCode));
 }

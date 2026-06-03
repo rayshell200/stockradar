@@ -1,7 +1,5 @@
 {
   "symbols": [
-    "BB",
-    "MDA",
     "QQQ",
     "ORCL",
     "GOOG",
@@ -10,15 +8,93 @@
     "AMD",
     "MSFT",
     "MU",
-    "SNDK",
     "INTC",
-    "SMCI",
     "AMAT",
     "QCOM",
     "AVGO",
     "NXPI",
     "JPM",
     "WFC",
-    "BAC"
+    "BAC",
+    "SNDK",
+    "CRM",
+    {
+      "symbol": "BB",
+      "exchange": "SMART",
+      "currency": "CAD",
+      "primaryExch": "TSE"
+    },
+    {
+      "symbol": "MDA",
+      "exchange": "SMART",
+      "currency": "CAD",
+      "primaryExch": "TSE"
+    },
+    {
+      "symbol": "ABX",
+      "exchange": "SMART",
+      "currency": "CAD",
+      "primaryExch": "TSE"
+    },
+    {
+      "symbol": "BCE",
+      "exchange": "SMART",
+      "currency": "CAD",
+      "primaryExch": "TSE"
+    },
+    {
+      "symbol": "CNQ",
+      "exchange": "SMART",
+      "currency": "CAD",
+      "primaryExch": "TSE"
+    },
+    {
+      "symbol": "CVE",
+      "exchange": "SMART",
+      "currency": "CAD",
+      "primaryExch": "TSE"
+    },
+    {
+      "symbol": "ENB",
+      "exchange": "SMART",
+      "currency": "CAD",
+      "primaryExch": "TSE"
+    },
+    {
+      "symbol": "FM",
+      "exchange": "SMART",
+      "currency": "CAD",
+      "primaryExch": "TSE"
+    },
+    {
+      "symbol": "K",
+      "exchange": "SMART",
+      "currency": "CAD",
+      "primaryExch": "TSE"
+    },
+    {
+      "symbol": "PPL",
+      "exchange": "SMART",
+      "currency": "CAD",
+      "primaryExch": "TSE"
+    },
+    {
+      "symbol": "RY",
+      "exchange": "SMART",
+      "currency": "CAD",
+      "primaryExch": "TSE"
+    },
+    {
+      "symbol": "SLF",
+      "exchange": "SMART",
+      "currency": "CAD",
+      "primaryExch": "TSE"
+    },
+    {
+      "symbol": "SU",
+      "exchange": "SMART",
+      "currency": "CAD",
+      "primaryExch": "TSE"
+    }
   ]
 }

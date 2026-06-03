@@ -161,9 +161,36 @@ select {
 }
 
 .chart-shell {
+  position: relative;
   display: grid;
   place-items: center;
   min-width: 0;
+}
+
+.data-source-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+  min-width: 26px;
+  border: 1px solid rgba(255, 209, 102, 0.62);
+  border-radius: 6px;
+  padding: 3px 5px;
+  color: #ffd166;
+  background: rgba(20, 16, 8, 0.84);
+  box-shadow: 0 0 18px rgba(255, 209, 102, 0.12);
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1;
+  text-align: center;
+}
+
+.chart-shell.compact .data-source-badge {
+  top: 2px;
+  right: 2px;
+  min-width: 22px;
+  padding: 2px 4px;
+  font-size: 9px;
 }
 
 .chart-shell.compact .radar-svg {

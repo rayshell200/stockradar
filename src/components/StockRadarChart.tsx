@@ -24,6 +24,15 @@ export function StockRadarChart({ data, compact = false }: StockRadarChartProps)
       className={`chart-shell${compact ? " compact" : ""}`}
       aria-label={`${data.symbol} stock radar chart`}
     >
+      {data.dataSource === "cache" && (
+        <span
+          className="data-source-badge"
+          title={`Loaded from local cache${data.fetchedAt ? ` at ${new Date(data.fetchedAt).toLocaleString()}` : ""}`}
+          aria-label={`${data.symbol} loaded from local cache`}
+        >
+          DB
+        </span>
+      )}
       <svg className="radar-svg" viewBox="0 0 640 640" role="img">
         <title>{`${data.symbol} stock time radar`}</title>
         <defs>

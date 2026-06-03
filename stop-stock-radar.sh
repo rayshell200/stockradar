@@ -35,5 +35,6 @@ stop_port "$UI_PORT"
 stop_port "$API_PORT"
 stop_matching_processes "npm run dev:all"
 stop_matching_processes "server/ibGatewayServer.cjs"
+stop_matching_processes "node_modules/vite/bin/vite.js"
 
 echo "Stock Radar stopped."

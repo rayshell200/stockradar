@@ -7,7 +7,7 @@ import type { StockRadarData } from "./types/stockRadar";
 
 type DisplayMode = "single" | "all";
 
-const maxTickerCount = 20;
+const maxTickerCount = 50;
 
 function parseSymbolList(value: string): string[] {
   return Array.from(
@@ -126,7 +126,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [displayMode, provider, refreshTick, symbols]);
+  }, [displayMode, provider, symbols]);
 
   function applySymbolList() {
     const rawSymbols = symbolListInput

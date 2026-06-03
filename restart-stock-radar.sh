@@ -5,6 +5,8 @@ APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 UI_PORT="${STOCK_RADAR_UI_PORT:-5173}"
 API_PORT="${STOCK_RADAR_API_PORT:-8787}"
 LOG_FILE="${STOCK_RADAR_LOG_FILE:-$APP_DIR/stock-radar.log}"
+API_LOG_FILE="${STOCK_RADAR_API_LOG_FILE:-$APP_DIR/stock-radar-api.log}"
+UI_LOG_FILE="${STOCK_RADAR_UI_LOG_FILE:-$APP_DIR/stock-radar-ui.log}"
 
 cd "$APP_DIR"
 
@@ -34,10 +36,15 @@ fi
 echo "Ensuring native SQLite dependency matches Node $(node -v)..."
 npm rebuild better-sqlite3 >/dev/null
 
-echo "Starting Stock Radar. Logs: $LOG_FILE"
-nohup npm run dev:all > "$LOG_FILE" 2>&1 &
-APP_PID="$!"
+echo "Starting Stock Radar API. Logs: $API_LOG_FILE"
+nohup node server/ibGatewayServer.cjs > "$API_LOG_FILE" 2>&1 &
+API_PID="$!"
 
-echo "Started Stock Radar launcher PID: $APP_PID"
+echo "Starting Stock Radar UI. Logs: $UI_LOG_FILE"
+nohup node node_modules/vite/bin/vite.js --host 127.0.0.1 > "$UI_LOG_FILE" 2>&1 &
+UI_PID="$!"
+
+echo "Started Stock Radar API PID: $API_PID"
+echo "Started Stock Radar UI PID: $UI_PID"
 echo "UI:  http://localhost:$UI_PORT/"
 echo "API: http://localhost:$API_PORT/api/stocks"

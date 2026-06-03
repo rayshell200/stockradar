@@ -31,7 +31,8 @@ STOCK_RADAR_SYMBOLS="MSFT,GOOG,ORCL,QQQ,SHOP:TSE:CAD" VITE_STOCK_RADAR_SYMBOLS="
 ```
 
 The server format is `DISPLAY_SYMBOL:EXCHANGE:CURRENCY:PRIMARY_EXCHANGE`. Only the display symbol is required; missing values default to `SMART` and `USD`.
-Ticker lists are capped at 20 symbols. You can paste a comma-separated list into the app toolbar, apply it without restarting the server, and switch between single-ticker focus and an all-tickers page.
+In `config/stock-radar.json`, each entry can be either a plain symbol string or an object with `symbol`, `exchange`, `currency`, and `primaryExch`. Canadian TSX names use `SMART`, `CAD`, and `TSE`.
+Ticker lists are deduplicated by display symbol and capped at 50 symbols. You can paste a comma-separated list into the app toolbar, apply it without restarting the server, and switch between single-ticker focus and an all-tickers page.
 The browser refreshes the active radar data automatically once per minute.
 
 ## Local Cache

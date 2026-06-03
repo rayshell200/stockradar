@@ -18,6 +18,8 @@ export interface StockRadarData {
   currentPrice: number;
   currentChangePercent: number;
   updatedAt: string;
+  dataSource?: "cache" | "ib";
+  fetchedAt?: string;
   segments: StockRadarSegment[];
 }
 
